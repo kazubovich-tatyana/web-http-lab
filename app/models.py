@@ -1,68 +1,106 @@
-from psycopg import sql
-# requests to init tables
-#------------------------------------------------------------
-CREATE_STATUS_ENUM = sql.SQL('''
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE pg_type.typname = 'note_status') THEN
-        CREATE TYPE note_status AS ENUM ('draft', 'published', 'reviewed');
-    END IF;
-END$$;
-''')
+from datetime import datetime
+from typing import Optional
+from enum import Enum as PyEnum
 
-CREATE_USERS_TABLE = sql.SQL('''
-CREATE TABLE IF NOT EXISTS users (
-    id SERIAL PRIMARY KEY,
-    name Varchar(50) NOT NULL
-);
-''')
+from sqlalchemy import String, Text, ForeignKey, Index, func, Enum
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.sql.schema import UniqueConstraint
 
-CREATE_NOTES_TABLE = sql.SQL('''
-CREATE TABLE IF NOT EXISTS notes (
-    id SERIAL PRIMARY KEY,
-    title Varchar(50) NOT NULL,
-    content TEXT NOT NULL,
-    status note_status DEFAULT 'draft' NOT NULL,
-    time_created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    user_id INTEGER NOT NULL,
-    
-    CONSTRAINT fk_users 
-    FOREIGN KEY (user_id) 
-    REFERENCES users (id) 
-    ON DELETE CASCADE
-);    
-''')
 
-CREATE_NOTES_INDEX = sql.SQL('''CREATE INDEX IF NOT EXISTS notes_idx ON notes (time_created);''')
+class NoteStatus(str,PyEnum):
+    DRAFT = 'draft'
+    PUBLISHED = 'published'
+    REVIEWED = 'reviewed'
 
-CREATE_USER_NOTES_INDEX = sql.SQL('''CREATE INDEX IF NOT EXISTS users_idx ON notes (user_id, time_created);''')
-# CRUD for users
-#-----------------------------------------------------------------------------------
-POST_USER = sql.SQL('''INSERT INTO users (name) VALUES (%s) RETURNING id, name;''')
+class AccessStatus(str, PyEnum):
+    WRITER = 'writer'
+    READER = 'reader'
+    MANAGER = 'manager'
 
-GET_USER = sql.SQL('''SELECT id, name FROM users WHERE id = %s;''')
 
-TOTAL_USER_NOTES = sql.SQL('''SELECT COUNT(*) as total FROM notes WHERE user_id = %s;''')
+class BaseModel(DeclarativeBase):
+    pass
 
-SELECT_USER_NOTES = sql.SQL('''SELECT * FROM notes WHERE user_id = %s LIMIT %s OFFSET %s;''')
+# many to many for note tag
+class NoteTagModel(BaseModel):
+    __tablename__ = 'note_tag'
+    note_id: Mapped[int] = mapped_column(
+        ForeignKey('notes.id',ondelete='CASCADE'),
+        primary_key=True)
+    tag_id: Mapped[int] = mapped_column(
+        ForeignKey('tags.id', ondelete='CASCADE'),
+        primary_key=True)
 
-EXISTS_USER = sql.SQL('''SELECT 1 FROM users WHERE id = %s;''')
+# object User,  many to many: user, note (access)
+class UsersModel(BaseModel):
+    __tablename__ = 'users'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(25), nullable=False)
+    login: Mapped[str] = mapped_column(String(25), nullable=False, unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # one to many : user,note(owner);
+    notes: Mapped[list['NotesModel']] = relationship(
+        back_populates='author',
+        cascade='all, delete-orphan'
+    )
+    # many to many: user, note (access)
+    shared_access: Mapped[list['NotePermissionsModel']] = relationship(
+        back_populates='user',
+        cascade='all, delete-orphan'
+    )
+# object note
+class NotesModel(BaseModel):
+    __tablename__ = 'notes'
+    id : Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(80), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    #Enum status: draft, reviewed, published
+    status: Mapped[NoteStatus] = mapped_column(
+        Enum(NoteStatus, name='note_status_enum', native_enum=True, create_type = True),
+        default=NoteStatus.DRAFT, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # one to many: user note
+    author_id: Mapped[int] = mapped_column(
+        ForeignKey('users.id', ondelete='CASCADE'),
+        nullable=False, )
+    __table_args__ = (Index('ix_notes_created_at', 'created_at'),
+                      Index('ix_notes_author_id', 'author_id'))
+    # one to many: user note
+    author: Mapped['UsersModel'] = relationship(back_populates='notes')
+    # many to many note tag
+    tags: Mapped[list['TagsModel']] = relationship(
+        secondary='note_tag',
+        back_populates='notes')
+    # many to many user note (access)
+    access_grants: Mapped[list['NotePermissionsModel']] = relationship(back_populates='note', cascade='all, delete-orphan' )
 
-DELETE_USER = sql.SQL('''DELETE FROM users WHERE id = %s RETURNING id;''')
+# secondary for many to many user note
+class NotePermissionsModel(BaseModel):
+    __tablename__ = 'note_permissions'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    note_id: Mapped[int] = mapped_column(ForeignKey('notes.id', ondelete='CASCADE'), nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    # Enum access status: writer, reader,
+    access_status:Mapped[AccessStatus] = mapped_column(
+        Enum(AccessStatus, name='access_status_enum', native_enum=True, create_type = True),
+        nullable=False,
+        default=AccessStatus.READER)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(nullable=True)
+    # ensure unique note's permission for user
+    __table_args__ = (UniqueConstraint('note_id', 'user_id', name='uq_note_permissions'),)
 
-#CRUD for notes
-#-----------------------------------------------------------------------------------
+    note: Mapped['NotesModel'] = relationship(back_populates='access_grants')
+    user: Mapped['UsersModel'] = relationship(back_populates='shared_access')
 
-POST_NOTE = sql.SQL('''INSERT INTO notes (title, content, status, user_id) 
-VALUES (%s, %s, %s, %s) RETURNING id, title, content, status, time_created, user_id;''')
-
-TOTAL_NOTES = sql.SQL('''SELECT COUNT(*) as total FROM notes;''')
-
-SELECT_ALL_NOTES = sql.SQL('SELECT * FROM notes ORDER BY time_created DESC LIMIT %s OFFSET %s;')
-
-GET_NOTE = sql.SQL('SELECT * FROM notes WHERE id = %s;')
-
-EXISTS_NOTE = sql.SQL('''SELECT 1 FROM notes WHERE id = %s;''')
-
-DELETE_NOTE = sql.SQL('''DELETE FROM notes WHERE id = %s RETURNING id;''')
+# object tag
+class TagsModel(BaseModel):
+    __tablename__ = 'tags'
+    id : Mapped[int] = mapped_column(primary_key=True)
+    tag: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # many to many tag note
+    notes:Mapped[list['NotesModel']] = relationship(
+        secondary='note_tag',
+        back_populates='tags')
 
