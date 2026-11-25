@@ -1,19 +1,10 @@
 from datetime import datetime
 from typing import Optional
-from enum import Enum
 
 from pydantic import BaseModel, Field, ConfigDict
-# Create Enum for status
-# -----------------------------------------
-class NoteStatus(str, Enum):
-    DRAFT = "draft"
-    PUBLISHED = "published"
-    REVIEWED = "reviewed"
 
-class AccessStatus(str, Enum):
-    READER = "reader"
-    WRITER = "writer"
-    MANAGER = "manager"
+from app.enums import NoteStatus, AccessStatus
+
 
 # schemas for users
 # ---------------------------------------------------

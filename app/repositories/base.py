@@ -20,6 +20,7 @@ class BaseRepository(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
     def __init__(self, model: Type[ModelType], db: AsyncSession):
         self.model = model
         self.db = db
+
     async def _execute_(self, stmt: Executable, error_context: str) -> Result:
         try:
             return await self.db.execute(stmt)

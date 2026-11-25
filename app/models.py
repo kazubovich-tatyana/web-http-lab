@@ -1,21 +1,13 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 from enum import Enum as PyEnum
 
-from sqlalchemy import String, Text, ForeignKey, Index, func, Enum
+from sqlalchemy import String, Text, ForeignKey, Index, func, Enum, DateTime
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.sql.schema import UniqueConstraint
 
+from app.enums import AccessStatus, NoteStatus
 
-class NoteStatus(str,PyEnum):
-    DRAFT = 'draft'
-    PUBLISHED = 'published'
-    REVIEWED = 'reviewed'
-
-class AccessStatus(str, PyEnum):
-    WRITER = 'writer'
-    READER = 'reader'
-    MANAGER = 'manager'
 
 
 class BaseModel(DeclarativeBase):
@@ -86,7 +78,7 @@ class NotePermissionsModel(BaseModel):
         Enum(AccessStatus, name='access_status_enum', native_enum=True, create_type = True),
         nullable=False,
         default=AccessStatus.READER)
-    expires_at: Mapped[Optional[datetime]] = mapped_column(nullable=True)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True),nullable=True)
     # ensure unique note's permission for user
     __table_args__ = (UniqueConstraint('note_id', 'user_id', name='uq_note_permissions'),)
 
