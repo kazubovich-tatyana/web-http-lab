@@ -12,7 +12,7 @@ class TagRepository(BaseRepository[TagsModel, TagCreate, TagUpdate]):
     def __int__(self, bd: AsyncSession):
         super().__init__(TagsModel, bd)
 
-    async def get_by_tag(self, name: str) -> TagsModel | None:
+    async def get_tag(self, name: str) -> TagsModel | None:
         stmt = (
             select(self.model)
             .where(self.model.tag == name)

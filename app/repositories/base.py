@@ -1,8 +1,8 @@
-from typing import Generic, TypeVar, Type, Optional, Sequence
+from typing import Generic, TypeVar, Type, Sequence
 
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import insert, select, update, delete
+from sqlalchemy import insert, select, update, delete, func
 from sqlalchemy.exc import SQLAlchemyError, IntegrityError, OperationalError
 from sqlalchemy.sql import Executable
 from sqlalchemy.engine import Result
@@ -37,15 +37,17 @@ class BaseRepository(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
         result = await self._execute_(stmt, 'get by id')
         return result.scalar_one_or_none()
 
-    async def get_all(self, limit:int = 100, offset: int = 0) -> Sequence[ModelType]:
+    async def get_all(self, limit:int = 20, offset: int = 0) -> tuple(int,Sequence[ModelType]):
         stmt = (
             select(self.model)
             .order_by(self.model.id)
             .limit(limit)
             .offset(offset)
         )
+        stmt_total = select(func.count())
         result = await self._execute_(stmt, 'get all')
-        return result.scalars().all()
+        total = await self._execute_(stmt_total, 'get all')
+        return result.scalars().all(), total.scalar_one()
 
     async def create(self, schema: CreateSchemaType) -> ModelType:
         stmt = (
