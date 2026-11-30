@@ -1,3 +1,4 @@
+from __future__ import annotations #delayed estimate of annotations
 from enum import Enum as PyEnum
 
 class NoteStatus(str,PyEnum):
