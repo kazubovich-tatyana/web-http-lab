@@ -1,9 +1,11 @@
+from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import computed_field, SecretStr
 from urllib.parse import quote_plus
 
 
 class Settings(BaseSettings):
+    # db settings
     DB_HOST: str
     DB_PORT: int
     DB_USER: str
@@ -11,6 +13,11 @@ class Settings(BaseSettings):
     DB_NAME: str
     POOL_SIZE: int
     MAX_OVERFLOW: int
+
+    # security settings
+    JWT_SECRET_KEY: int
+    JWT_ALGORITHM: str
+    ACCESS_TOKEN_EXPIRE_MINUTES: int
 
     # create DNS name
     def _build_url(self, engine:str) -> str:
@@ -31,9 +38,9 @@ class Settings(BaseSettings):
     def DATABASE_URL_psyncopg(self) -> str:
         return self._build_url('psycopg')
 
-
+    BASE_DIR = Path(__file__).resolve().parents[2]
     model_config = SettingsConfigDict(
-        env_file='./.env',
+        env_file='BASE_DIR/.env',
         env_ignore_empty=True,
         extra ='ignore'
     )

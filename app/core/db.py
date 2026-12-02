@@ -1,6 +1,6 @@
 from typing import AsyncGenerator, Generator
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
-from app.settings import settings
+from app.core.settings import settings
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
 
