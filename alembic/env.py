@@ -13,7 +13,7 @@ from alembic import context
 #add base path in sys.path(list[path])
 sys.path.insert(0, os.path.realpath(os.path.join(os.path.dirname(__file__), '..')))
 
-from app.settings import settings
+from app.core.settings import settings
 from app.models import BaseModel
 
 # this is the Alembic Config object, which provides
