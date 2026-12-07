@@ -20,15 +20,29 @@ class UserCreateDB(UserBase):
     password_hash: str
 
 class UserUpdate(BaseModel):
-    name: Optional[str] = Field(max_length=50, default=None)
-    login: Optional[str] = Field(max_length=50, default=None)
+    name: Optional[str] = Field(max_length=25, default=None)
+    login: Optional[str] = Field(max_length=25, default=None)
 
+class PasswordChange(BaseModel):
+    old_password: str = Field(min_length=8, max_length=64)
+    new_password: str = Field(min_length=8, max_length=64)
+
+class UserPasswordUpdateDB(BaseModel):
+    password_hash: str
 
 class UserResponse(UserBase):
     id: int
-    created_at: datetime
-
     model_config = ConfigDict(from_attributes=True)
+
+class UserFullResponse(UserResponse):
+    created_at: datetime
+    total_own_notes: int
+    shared_with_me_count: int
+    recent_notes: list['NoteResponse']
+    count_by_status: dict[NoteStatus, int]
+    count_by_access: dict[AccessStatus, int]
+
+
 
 class UserPagination(BaseModel):
     total: int
@@ -102,7 +116,7 @@ class NoteFullResponse(NoteResponse):
     tags: list[TagResponse] = Field(default_factory=list)
     access_grants: list[PermissionResponse] = Field(default_factory=list)
 
-    model_config = ConfigDict(from_attributes=True)
+
 
 
 class NotePagination(BaseModel):

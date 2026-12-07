@@ -9,6 +9,7 @@ from app.models import NotesModel, NotePermissionsModel, TagsModel
 from app.repositories.base import BaseRepository
 from app.schemas import NoteCreate, NoteUpdate
 from app.exceptions import DataExistsError, RepositoryError
+from app.enums import NoteStatus, AccessStatus
 
 
 class NoteRepository(BaseRepository[NotesModel, NoteCreate, NoteUpdate]):
@@ -82,6 +83,16 @@ class NoteRepository(BaseRepository[NotesModel, NoteCreate, NoteUpdate]):
         )
         result = await self._execute_(stmt, 'get note with tags')
         return result.scalar_one_or_none()
+
+    async def get_count_by_status(self, user_id: int) -> dict[NoteStatus, int]:
+        stmt = (
+            select(self.model.status, func.count())
+            .select_from(self.model).
+            where(self.model.author_id==user_id)
+            .group_by(self.model.status)
+        )
+        result = await self._execute_(stmt, 'get count own notes')
+        return {status: count for status, count in result.all()}
 
     async def get_accessible_notes(
             self,

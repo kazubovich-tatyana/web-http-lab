@@ -10,7 +10,7 @@ class AuthService:
         self.user_repo = repo
 
     async def register(self, user_data: UserCreate) -> UsersModel:
-        if await self.user_repo.check_exists(user_data.login):
+        if not await self.user_repo.check_exists(user_data.login):
             raise UserAlreadyExistsError(f"User {user_data.login} already exists")
 
         db_schema = UserCreateDB(

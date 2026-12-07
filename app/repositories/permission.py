@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from collections.abc import Sequence
 
-from sqlalchemy import select, or_, Select, delete
+from sqlalchemy import select, or_, Select, delete, func
 from sqlalchemy.dialects.postgresql import insert
 
 from app.models import NotePermissionsModel, AccessStatus
@@ -62,6 +62,16 @@ class PermissionRepository(BaseRepository[NotePermissionsModel, PermissionCreate
         stmt = self._form_select_stmt(user_id=user_id, active_only=active_only)
         result = await self._execute_(stmt, 'get user permissions')
         return result.scalars().all()
+
+    async def get_count_by_access(self, user_id: int) -> dict[AccessStatus, int]:
+        stmt = (
+            select(self.model.access_status, func.count())
+            .select_from(self.model).
+            where(self.model.user_id==user_id)
+            .group_by(self.model.access_status)
+        )
+        result = await self._execute_(stmt, 'get count shared notes')
+        return {access: count for access, count in result.all()}
 
     async def grant_or_update_permission(
         self,

@@ -36,3 +36,23 @@ class  InvalidCredentialsError(ServiceError):
     def __init__(self, message: str = 'Invalid credentials') -> None:
         self.message = message
         super().__init__(self.message)
+
+class UserNotFoundError(ServiceError):
+    def __init__(self, message: str = 'User not found') -> None:
+        self.message = message
+        super().__init__(self.message)
+
+class PermissionDeniedError(ServiceError):
+    def __init__(self, message: str = 'Permission denied') -> None:
+        self.message = message
+        super().__init__(self.message)
+
+class SamePasswordError(ServiceError):
+    def __init__(self, message: str = 'Password mismatch') -> None:
+        self.message = message
+        super().__init__(self.message)
+
+class UserAlreadyExistsError(ServiceError):
+    def __init__(self, message: str = 'User already exists') -> None:
+        self.message = message
+        super().__init__(self.message)

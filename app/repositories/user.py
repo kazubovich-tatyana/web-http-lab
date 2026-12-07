@@ -3,9 +3,9 @@ from sqlalchemy import select, func, or_, exists
 
 from app.models import UsersModel, NotePermissionsModel, NotesModel
 from app.repositories.base import BaseRepository
-from app.schemas import UserCreateDB, UserUpdate
+from app.schemas import UserCreateDB, UserUpdate, UserPasswordUpdateDB
 
-class UserRepository(BaseRepository[UsersModel, UserCreateDB, UserUpdate]):
+class UserRepository(BaseRepository[UsersModel, UserCreateDB, UserUpdate | UserPasswordUpdateDB]):
     def __init__(self, db: AsyncSession):
         super().__init__(UsersModel, db)
 
