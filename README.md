@@ -1,6 +1,10 @@
-# FastAPI Notes API
+# FastAPI Notes API v 1.0
 
 Учебный проект для Innowise lab, REST API для управления заметками, построенный на FastAPI и Pydantic.
+
+В разработке v 2.0: ORM, миграции, аутентификация.
+
+ссылка на ветку: github.com/kazubovich-tatyana/web-http-lab/tree/feat/sqlalchemy-auth
 
 ## Требования
 
@@ -29,7 +33,7 @@
      py -3.12 -m venv .venv
      .venv\Scripts\Activate.ps1
      ```
- - **macOS / Linux:**
+   - **macOS / Linux:**
      ```bash
      python3.12 -m venv .venv
      source .venv/bin/activate
