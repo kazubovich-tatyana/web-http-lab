@@ -17,3 +17,9 @@ class AccessStatus(str, PyEnum):
             AccessStatus.MANAGER: 3
         }
         return ac_dict[self] >= ac_dict[requered]
+
+class CurrentRole(str, PyEnum):
+    READER = 'reader'
+    WRITER = 'writer'
+    MANAGER = 'manager'
+    OWNER = 'owner'

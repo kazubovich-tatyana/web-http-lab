@@ -39,3 +39,6 @@ class PermissionDeniedError(ServiceError):
 
 class SamePasswordError(ServiceError):
     default_message = 'Password must be different'
+
+class NoteNotFoundError(ServiceError):
+    default_message = 'Note not found'

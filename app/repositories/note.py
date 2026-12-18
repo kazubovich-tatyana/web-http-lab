@@ -1,8 +1,7 @@
 from collections.abc import Sequence
 
-
-from sqlalchemy import select, or_, and_, func, Select
-from sqlalchemy.orm import selectinload, joinedload, with_loader_criteria
+from sqlalchemy import select, or_, and_, func, Select, case, exists, Row, Label
+from sqlalchemy.orm import selectinload, joinedload, with_loader_criteria, defer
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.models import NotesModel, NotePermissionsModel, TagsModel
@@ -14,38 +13,6 @@ from app.enums import NoteStatus, AccessStatus
 
 class NoteRepository(BaseRepository[NotesModel, NoteCreate, NoteUpdate]):
 
-    def _form_stmt_by_scope(self, stmt: Select, user_id: int, scope: str) -> Select:
-        if scope == 'shared':
-            stmt = (
-                stmt
-                .join(NotePermissionsModel)
-                .where(
-                    NotePermissionsModel.user_id == user_id,
-                    or_(NotePermissionsModel.expires_at > func.now(),
-                        NotePermissionsModel.expires_at.is_(None))
-                )
-            )
-        elif scope == 'own':
-            stmt = stmt.where(self.model.author_id == user_id)
-        else:
-            stmt = (
-                stmt
-                .outerjoin(NotePermissionsModel)
-                .where(
-                    or_(
-                        and_(
-                            NotePermissionsModel.user_id == user_id,
-                            or_(
-                                NotePermissionsModel.expires_at > func.now(),
-                                NotePermissionsModel.expires_at.is_(None)
-                            )
-                        ),
-                        self.model.author_id == user_id
-                    )
-                ).distinct()
-            )
-        return stmt
-
     def _stmt_pagination(self, stmt: Select, limit: int, offset: int) -> Select:
         stmt = (
             stmt.order_by(self.model.created_at.desc(), self.model.id.desc())
@@ -53,6 +20,29 @@ class NoteRepository(BaseRepository[NotesModel, NoteCreate, NoteUpdate]):
             .offset(offset)
         )
         return stmt
+
+    def _get_content_preview(self) -> Label[str]:
+        content_preview = (
+            case(
+                (func.length(self.model.content) <= 150, self.model.content),
+                else_=func.concat(func.left(self.model.content, 150), '...'),
+            )
+            .label('content_preview')
+        )
+        return content_preview
+
+    def _get_is_shared(self) -> Label[bool]:
+        is_shared = (
+            exists(
+                select(1).where(
+                    self.model.id == NotePermissionsModel.note_id,
+                    or_(NotePermissionsModel.expires_at > func.now(),
+                        NotePermissionsModel.expires_at.is_(None))
+                )
+            )
+            .label('is_shared')
+        )
+        return is_shared
 
     async def get_whole_note_by_id(self, note_id: int) -> NotesModel | None:
         stmt = (
@@ -75,40 +65,90 @@ class NoteRepository(BaseRepository[NotesModel, NoteCreate, NoteUpdate]):
         result = await self._execute_(stmt, 'get full note by id')
         return result.scalar_one_or_none()
 
-    async def get_note_with_tags(self, note_id: int) -> NotesModel | None:
+    async def get_own_notes(
+            self,
+            user_id: int,
+            limit: int = 100,
+            offset: int = 0,
+    ) -> tuple[Sequence[Row[tuple[NotesModel, str, bool]]], int]:
+        content_preview = self._get_content_preview()
+        is_shared = self._get_is_shared()
+        stmt = select(self.model).where(self.model.author_id == user_id)
+        stmt_total = select(func.count()).select_from(stmt.subquery())
+        stmt = stmt.add_columns(content_preview, is_shared)
+        stmt = stmt.options(selectinload(self.model.tags), defer(self.model.content))
+        stmt = self._stmt_pagination(stmt, limit, offset)
+        result = await self._execute_(stmt, 'get own notes')
+        total = await self._execute_(stmt_total, 'get own notes')
+        return result.all(), total.scalar_one()
+
+    async def get_shared_notes(
+            self,
+            user_id: int,
+            limit: int = 100,
+            offset: int = 0
+    ) -> tuple[Sequence[Row[tuple[NotesModel, str, AccessStatus]]], int]:
+        content_preview = self._get_content_preview()
         stmt = (
             select(self.model)
-            .where(self.model.id == note_id)
-            .options(selectinload(self.model.tags))
+            .join(NotePermissionsModel)
+            .where(
+                NotePermissionsModel.user_id == user_id,
+                NotePermissionsModel.user_id != self.model.author_id,
+                or_(
+                    NotePermissionsModel.expires_at > func.now(),
+                    NotePermissionsModel.expires_at.is_(None)
+                )
+            )
         )
-        result = await self._execute_(stmt, 'get note with tags')
-        return result.scalar_one_or_none()
-
-    async def get_count_by_status(self, user_id: int) -> dict[NoteStatus, int]:
-        stmt = (
-            select(self.model.status, func.count())
-            .select_from(self.model).
-            where(self.model.author_id==user_id)
-            .group_by(self.model.status)
+        stmt_total = select(func.count()).select_from(stmt.subquery())
+        stmt = stmt.add_columns(content_preview, NotePermissionsModel.access_status)
+        stmt = stmt.options(
+            selectinload(self.model.tags),
+            defer(self.model.content),
+            joinedload(self.model.author)
         )
-        result = await self._execute_(stmt, 'get count own notes')
-        return {status: count for status, count in result.all()}
+        stmt = self._stmt_pagination(stmt, limit, offset)
+        result = await self._execute_(stmt, 'get shared notes')
+        total = await self._execute_(stmt_total, 'get shared notes')
+        return result.all(), total.scalar_one()
 
     async def get_accessible_notes(
             self,
             user_id: int,
-            scope: str = 'all',
             limit: int = 100,
             offset: int = 0
-    ) -> tuple[Sequence[NotesModel], int]:
-        stmt = select(self.model)
-        stmt = self._form_stmt_by_scope(stmt, user_id, scope)
+    ) -> tuple[Sequence[Row[tuple[NotesModel, str, AccessStatus | None]]], int]:
+        content_preview = self._get_content_preview()
+
+        stmt = (
+            select(self.model)
+            .outerjoin(
+                NotePermissionsModel,
+                and_(
+                    NotePermissionsModel.note_id == self.model.id,
+                    NotePermissionsModel.user_id == user_id,
+                    or_(
+                        NotePermissionsModel.expires_at > func.now(),
+                        NotePermissionsModel.expires_at.is_(None)
+                    )
+                )
+            )
+            .where(
+                or_(
+                    self.model.author_id == user_id,
+                    NotePermissionsModel.id.is_not(None)
+                )
+            )
+
+        )
         stmt_total = select(func.count()).select_from(stmt.subquery())
-        stmt = stmt.options(selectinload(self.model.tags))
+        stmt = stmt.add_columns(content_preview, NotePermissionsModel.access_status)
+        stmt = stmt.options(selectinload(self.model.tags), defer(self.model.content), joinedload(self.model.author))
         stmt = self._stmt_pagination(stmt, limit, offset)
         result = await self._execute_(stmt, 'get accessible notes')
         total = await self._execute_(stmt_total, 'get accessible notes')
-        return result.scalars().all(), total.scalar_one()
+        return result.all(), total.scalar_one()
 
     async def get_notes_by_tags(
             self,
@@ -141,7 +181,7 @@ class NoteRepository(BaseRepository[NotesModel, NoteCreate, NoteUpdate]):
             scope: str = 'all',
             limit: int = 100,
             offset: int = 0
-    ) -> tuple[Sequence[NotesModel], int]:
+    ) -> tuple[Sequence[Row[tuple[NotesModel, str, bool]]], int]:
         clean_str = (
             search_str
             .strip()
@@ -150,7 +190,7 @@ class NoteRepository(BaseRepository[NotesModel, NoteCreate, NoteUpdate]):
             .replace('_', '\\_')
         )
         if not clean_str:
-            return await self.get_accessible_notes(user_id, scope, limit, offset)
+            return await self.get_accessible_notes(user_id, limit, offset)
         pattern = f'%{clean_str}%'
         stmt = (
             select(self.model)
@@ -218,6 +258,16 @@ class NoteRepository(BaseRepository[NotesModel, NoteCreate, NoteUpdate]):
                 raise RepositoryError(f'Database add tag error: {e}') from e
         result = await self.get_whole_note_by_id(note_id)
         return result
+
+    async def get_count_by_status(self, user_id: int) -> dict[NoteStatus, int]:
+        stmt = (
+            select(self.model.status, func.count())
+            .select_from(self.model).
+            where(self.model.author_id==user_id)
+            .group_by(self.model.status)
+        )
+        result = await self._execute_(stmt, 'get count own notes')
+        return {status: count for status, count in result.all()}
 
 
 
