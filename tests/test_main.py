@@ -1,13 +1,21 @@
+import os
+
 from fastapi.testclient import TestClient
-from main import app
 import pytest
-from db import get_db
 import psycopg
-import models
 from psycopg.rows import dict_row
 
+from main import app
+from db import get_db
+import models
+
+
 # url for test db
-TEST_DATABASE_URL = "postgresql://test_user:test_password@localhost:5432/test_db"
+TEST_DATABASE_URL = os.getenv(
+    "TEST_DATABASE_URL",
+    "postgresql://test_user:test_password@localhost:5432/test_db"
+)
+
 
 # prepare tables before test
 @pytest.fixture(scope='session', autouse=True)
@@ -22,6 +30,7 @@ def setup_test_database():
         conn.commit()
     yield
 
+
 @pytest.fixture(autouse=True)
 def clean_tables():
     yield
@@ -29,6 +38,7 @@ def clean_tables():
         with conn.cursor() as cur:
             cur.execute("TRUNCATE TABLE notes, users RESTART IDENTITY CASCADE")
         conn.commit()
+
 
 # create test data
 @pytest.fixture
@@ -40,20 +50,26 @@ def create_test_user():
         conn.commit()
         return user
 
+
 @pytest.fixture
 def create_test_note(create_test_user):
     test_user = create_test_user
     with psycopg.connect(TEST_DATABASE_URL, row_factory=dict_row) as conn:
         with conn.cursor() as cur:
-            cur.execute(models.POST_NOTE, ('note1', 'note1 content','draft', test_user['id']))
+            cur.execute(
+                models.POST_NOTE,
+                ('note1', 'note1 content', 'draft', test_user['id'])
+            )
             note = cur.fetchone()
         conn.commit()
     return note
+
 
 # create override get_db, and set override_dict(needs for exchange depends(get_db) by test)
 def override_get_db():
     with psycopg.connect(TEST_DATABASE_URL, row_factory=dict_row) as conn:
         yield conn
+
 
 @pytest.fixture(scope='session', autouse=True)
 def manage_dependency_override():
@@ -61,11 +77,14 @@ def manage_dependency_override():
     yield
     app.dependency_overrides.clear()
 
+
 client = TestClient(app)
+
 
 def test_read_root():
     response = client.get("/health")
     assert response.status_code == 200
+
 
 def test_add_user():
     user_data = {'name': 'user1'}
@@ -83,6 +102,7 @@ def test_add_user():
     assert user is not None
     assert user['name'] == 'user1'
 
+
 def test_get_user(create_test_user):
     test_user = create_test_user
     response = client.get("/users/{}".format(test_user['id']))
@@ -90,9 +110,15 @@ def test_get_user(create_test_user):
     response_data = response.json()
     assert response_data['name'] == test_user['name']
 
+
 def test_add_note(create_test_user):
     test_user = create_test_user
-    note_data = {'title': 'note1', 'content':'note1 content', 'status':'draft', 'user_id': test_user['id']}
+    note_data = {
+        'title': 'note1',
+        'content':'note1 content',
+        'status':'draft',
+        'user_id': test_user['id']
+    }
     response = client.post("/notes", json=note_data)
     assert response.status_code == 201
     response_data = response.json()
@@ -111,6 +137,7 @@ def test_add_note(create_test_user):
     assert note['content'] == 'note1 content'
     assert note['status'] == 'draft'
     assert note['user_id'] == test_user['id']
+
 
 def test_get_note(create_test_note):
     test_note = create_test_note
