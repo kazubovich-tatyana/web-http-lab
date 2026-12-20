@@ -9,18 +9,21 @@ from app.schemas import TagCreate, TagUpdate
 
 
 class TagRepository(BaseRepository[TagsModel, TagCreate, TagUpdate]):
-    def __int__(self, bd: AsyncSession):
-        super().__init__(TagsModel, bd)
+    def __init__(self, db: AsyncSession):
+        super().__init__(TagsModel, db)
 
     async def get_tag(self, name: str) -> TagsModel | None:
         stmt = (
             select(self.model)
-            .where(self.model.tag == name)
+            .where(self.model.tag == name.strip().lower())
         )
-        result = await self._execute_(stmt, 'get tag by tag')
+        result = await self._execute(stmt, 'get tag by tag')
         return result.scalar_one_or_none()
 
-    async def get_most_popular(self, limit:int=10) -> Sequence[tuple[TagsModel, int]]:
+    async def get_most_popular(
+            self,
+            limit: int = 10
+    ) -> Sequence[TagsModel]:
         stmt = (
             select(self.model)
             .join(NoteTagModel, self.model.id == NoteTagModel.tag_id)
@@ -28,7 +31,7 @@ class TagRepository(BaseRepository[TagsModel, TagCreate, TagUpdate]):
             .order_by(desc(func.count(NoteTagModel.tag_id)))
             .limit(limit)
         )
-        result = await self._execute_(stmt, 'get most popular tags')
+        result = await self._execute(stmt, 'get most popular tags')
         return result.scalars().all()
 
 

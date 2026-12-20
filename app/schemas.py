@@ -1,11 +1,12 @@
 from datetime import datetime
 from typing import Any, Generic, TypeVar
 
-from pydantic import BaseModel, Field, ConfigDict, model_validator
+from pydantic import BaseModel, Field, ConfigDict, model_validator, field_validator
 from sqlalchemy import Row
 
 from app.enums import NoteStatus, AccessStatus, CurrentRole
 from app.models import NotesModel
+from app.exceptions import ValidationError
 
 T = TypeVar('T', bound=BaseModel)
 
@@ -63,8 +64,13 @@ class UserFullResponse(UserResponse):
 # schemas for tags
 # ------------------------------------------------------------
 class TagBase(BaseModel):
-    tag: str = Field(max_length=50)
-
+    tag: str = Field(min_length=1, max_length=50)
+    @field_validator('tag')
+    def field_validate(cls, value: str) -> str:
+        result = value.strip().lower()
+        if not result:
+            raise ValidationError('tag cannot be empty')
+        return result
 
 class TagCreate(TagBase):
     pass
