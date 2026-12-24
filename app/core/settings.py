@@ -22,9 +22,13 @@ class Settings(BaseSettings):
 
     # create DNS name
     def _build_url(self, engine: str) -> str:
+<<<<<<< Updated upstream
         # get clear password
+=======
+        # get clear password from SecretStr
+>>>>>>> Stashed changes
         raw_password = self.DB_PASSWORD.get_secret_value()
-        # get safe password (escaping characters)
+        # get safe password (escaping characters) @ # / :
         safe_password = quote_plus(raw_password)
         return (
             f'postgresql+{engine}://{self.DB_USER}:{safe_password}'

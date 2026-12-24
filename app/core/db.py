@@ -14,7 +14,7 @@ async_engine = create_async_engine(
     settings.DATABASE_URL_asyncpg,
     # print qsl requests
     echo=True,
-    # check connection before requests
+    # check connection before requests SELECT 1
     pool_pre_ping=True,
     # set numbers of connections
     pool_size=settings.POOL_SIZE,
@@ -23,11 +23,16 @@ async_engine = create_async_engine(
 )
 
 async_session = async_sessionmaker(
+# set engine for requests
     bind=async_engine,
 # turn off auto-clean object after commit
 # (remaind object in memory, don't need to new select when you work with obj)
     expire_on_commit=False
+<<<<<<< Updated upstream
     # autoflush=False # turn off auto-set object to db before select
+=======
+
+>>>>>>> Stashed changes
 )
 
 
